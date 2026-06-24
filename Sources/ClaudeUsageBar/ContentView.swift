@@ -19,6 +19,17 @@ private func formatCountdown(_ seconds: TimeInterval) -> String {
     return "\(s)s"
 }
 
+private let clockFormatter: DateFormatter = {
+    let f = DateFormatter()
+    f.dateStyle = .none
+    f.timeStyle = .short
+    return f
+}()
+
+private func formatClockTime(_ date: Date) -> String {
+    clockFormatter.string(from: date)
+}
+
 private func formatAge(_ seconds: TimeInterval) -> String {
     let total = Int(seconds.rounded())
     if total < 60 { return "\(total)s ago" }
@@ -98,6 +109,11 @@ struct ContentView: View {
         }
         .padding(16)
         .frame(width: 280)
+        // The popover chrome is forced dark (see AppDelegate), but without this
+        // the content view computes .secondary/.tertiary against the system's
+        // actual light/dark setting, producing light-mode gray text on the dark
+        // background — unreadably low contrast on a light-mode system.
+        .preferredColorScheme(.dark)
     }
 
     @ViewBuilder
@@ -116,7 +132,7 @@ struct ContentView: View {
                 title: five.hasResetSince(now: now) ? "5-hour window" : "5-hour window resets in",
                 value: five.hasResetSince(now: now) ? "ready" : formatCountdown(five.timeRemaining(now: now)),
                 percent: nil,
-                tag: five.hasResetSince(now: now) ? "already reset" : nil
+                tag: five.hasResetSince(now: now) ? "already reset" : "at \(formatClockTime(five.resetsAt))"
             )
 
             MetricRow(
