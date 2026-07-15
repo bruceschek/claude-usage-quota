@@ -93,7 +93,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // The real Claude sunburst mark, kept for a possible future variant that
     // draws it behind/over the bars. Currently unused — the icon is bars only.
-    // The `claude-logo.png` resource and its Package.swift entry are retained.
+    // To bring it back: add `claude-logo.png` to Sources/ClaudeUsageBar (and
+    // un-ignore it in .gitignore), restore `resources: [.copy("claude-logo.png")]`
+    // on the target in Package.swift, then uncomment the block below.
     // private static let claudeLogo: NSImage? = {
     //     guard let url = Bundle.module.url(forResource: "claude-logo", withExtension: "png") else { return nil }
     //     return NSImage(contentsOf: url)
