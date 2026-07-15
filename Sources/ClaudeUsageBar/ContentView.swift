@@ -1,10 +1,11 @@
 import SwiftUI
 import ServiceManagement
+import AppKit
 
-private func barColor(forRemaining pct: Double) -> Color {
+private func barColor(forUsed pct: Double) -> Color {
     switch pct {
-    case 50...: return .green
-    case 20..<50: return .orange
+    case ..<50: return .green
+    case 50..<80: return .orange
     default: return .red
     }
 }
@@ -39,12 +40,12 @@ private func formatAge(_ seconds: TimeInterval) -> String {
 }
 
 /// Progress bar with an optional tick mark showing expected proportional usage.
-/// Tick position = fraction of the window's time still remaining, so if 40% of
-/// the window has elapsed the tick sits at the 60% mark. Fill to the right of
-/// the tick means you're under-pacing (good); fill to the left means over-pacing.
+/// Tick position = fraction of the window's time elapsed, so if 40% of
+/// the window has elapsed the tick sits at the 40% mark. Bar to the left of
+/// the tick means you're under-pacing (good); bar to the right means over-pacing.
 private struct TrackedBar: View {
-    let actual: Double       // 0–100 remaining %, drives the fill
-    var expected: Double? = nil  // 0–100 expected remaining at this point in time
+    let actual: Double       // 0–100 used %, drives the fill
+    var expected: Double? = nil  // 0–100 expected used % at this point in time
     let color: Color
 
     var body: some View {
@@ -69,9 +70,23 @@ private struct TrackedBar: View {
     }
 }
 
+private enum MenuBarDisplayMode: String, CaseIterable, Identifiable {
+    case bars, text
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .bars: return "Bar chart"
+        case .text: return "Percentage text"
+        }
+    }
+}
+
 struct ContentView: View {
     @ObservedObject var store: UsageStore
-    @AppStorage("showPercentInBar") private var showPercentInBar = false
+    @AppStorage("showElapsedInBar") private var showElapsedInBar = false
+    @AppStorage("menuBarDisplayMode") private var menuBarDisplayMode: MenuBarDisplayMode = .bars
     @State private var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
 
     var body: some View {
@@ -87,10 +102,26 @@ struct ContentView: View {
 
             Divider()
             footer
-            Toggle("Show 5 hr % in menu bar", isOn: $showPercentInBar)
+            Button {
+                NSWorkspace.shared.activateFileViewerSelecting([UsageLog.xlsxURL])
+            } label: {
+                Label("Reveal log in Finder", systemImage: "tablecells")
+                    .font(.caption)
+            }
+            .buttonStyle(.link)
+
+            Picker("Menu bar style", selection: $menuBarDisplayMode) {
+                ForEach(MenuBarDisplayMode.allCases) { mode in
+                    Text(mode.label).tag(mode)
+                }
+            }
+            .pickerStyle(.radioGroup)
+            .font(.caption)
+            .padding(.top, 2)
+
+            Toggle("Also show time elapsed %", isOn: $showElapsedInBar)
                 .font(.caption)
                 .toggleStyle(.checkbox)
-                .padding(.top, 2)
             Toggle("Launch at login", isOn: $launchAtLogin)
                 .font(.caption)
                 .toggleStyle(.checkbox)
@@ -106,6 +137,16 @@ struct ContentView: View {
                         launchAtLogin = SMAppService.mainApp.status == .enabled
                     }
                 }
+
+            Divider()
+            colorKey
+
+            Divider()
+            Button("Quit") {
+                NSApplication.shared.terminate(nil)
+            }
+            .buttonStyle(.link)
+            .font(.body.weight(.medium))
         }
         .padding(16)
         .frame(width: 280)
@@ -123,10 +164,10 @@ struct ContentView: View {
         let weekTotal: Double = 7 * 24 * 3600
 
         if let five = snap.fiveHour {
-            let fiveLeft = five.remainingPercentage(now: now)
-            // Expected: if usage tracked time linearly, remaining % = time remaining %.
+            let fiveUsed = 100 - five.remainingPercentage(now: now)
+            // Expected: if usage tracked time linearly, used % = time elapsed %.
             let fiveExpected: Double? = five.hasResetSince(now: now) ? nil
-                : max(0, min(100, five.timeRemaining(now: now) / fiveHourTotal * 100))
+                : max(0, min(100, (fiveHourTotal - five.timeRemaining(now: now)) / fiveHourTotal * 100))
 
             MetricRow(
                 title: five.hasResetSince(now: now) ? "5-hour window" : "5-hour window resets in",
@@ -136,23 +177,23 @@ struct ContentView: View {
             )
 
             MetricRow(
-                title: "5-hour usage left",
-                value: "\(Int(fiveLeft.rounded()))%",
-                percent: fiveLeft,
+                title: "5-hour used",
+                value: "\(Int(fiveUsed.rounded()))%",
+                percent: fiveUsed,
                 expectedPercent: fiveExpected,
                 tag: five.hasResetSince(now: now) ? "after reset" : nil
             )
         }
 
         if let week = snap.sevenDay {
-            let weekLeft = week.remainingPercentage(now: now)
+            let weekUsed = 100 - week.remainingPercentage(now: now)
             let weekExpected: Double? = week.hasResetSince(now: now) ? nil
-                : max(0, min(100, week.timeRemaining(now: now) / weekTotal * 100))
+                : max(0, min(100, (weekTotal - week.timeRemaining(now: now)) / weekTotal * 100))
 
             MetricRow(
-                title: "Weekly usage left",
-                value: "\(Int(weekLeft.rounded()))%",
-                percent: weekLeft,
+                title: "Weekly used",
+                value: "\(Int(weekUsed.rounded()))%",
+                percent: weekUsed,
                 expectedPercent: weekExpected,
                 tag: week.hasResetSince(now: now) ? "after reset" : nil
             )
@@ -165,7 +206,32 @@ struct ContentView: View {
                 .font(.subheadline.weight(.medium))
             Text("Run a Claude Code session to capture the first usage reading.")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary.opacity(0.75))
+        }
+    }
+
+    /// Legend explaining how the used-% bar changes color as usage grows.
+    private var colorKey: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Used bar color")
+                .font(.caption)
+                .foregroundStyle(.primary.opacity(0.75))
+            HStack(spacing: 12) {
+                colorKeyItem(color: barColor(forUsed: 0), label: "0–49%")
+                colorKeyItem(color: barColor(forUsed: 50), label: "50–79%")
+                colorKeyItem(color: barColor(forUsed: 80), label: "80–100%")
+            }
+        }
+    }
+
+    private func colorKeyItem(color: Color, label: String) -> some View {
+        HStack(spacing: 4) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(color)
+                .frame(width: 12, height: 8)
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.primary.opacity(0.85))
         }
     }
 
@@ -179,12 +245,12 @@ struct ContentView: View {
                 .labelStyle(DotLabelStyle())
         case .stale(let age):
             Label("Claude Code idle/closed — \(formatAge(age))", systemImage: "circle")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary.opacity(0.65))
                 .font(.caption)
                 .labelStyle(DotLabelStyle())
         case .missing:
             Label("Waiting for first reading", systemImage: "circle")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary.opacity(0.65))
                 .font(.caption)
                 .labelStyle(DotLabelStyle())
         }
@@ -203,23 +269,23 @@ private struct MetricRow: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(title)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary.opacity(0.75))
                 Spacer()
                 if let tag {
                     Text(tag)
                         .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.primary.opacity(0.55))
                 }
             }
             HStack(alignment: .center, spacing: 8) {
                 Text(value)
                     .font(.title2.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(percent.map(barColor(forRemaining:)) ?? .primary)
+                    .foregroundStyle(percent.map(barColor(forUsed:)) ?? .primary)
                 if let percent {
                     TrackedBar(
                         actual: percent,
                         expected: expectedPercent,
-                        color: barColor(forRemaining: percent)
+                        color: barColor(forUsed: percent)
                     )
                 }
             }

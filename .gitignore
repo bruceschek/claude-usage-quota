@@ -2,3 +2,5 @@
 .build/
 ClaudeUsageBar.app/
 *.png
+claude-usage-log.json
+claude-usage-log.xlsx

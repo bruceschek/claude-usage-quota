@@ -23,6 +23,10 @@ rm -rf "$BUNDLE"
 mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
 cp "$BIN" "$BUNDLE/Contents/MacOS/$APP"
 cp Resources/Info.plist "$BUNDLE/Contents/Info.plist"
+RES_BUNDLE="$(swift build -c "$CONFIG" --show-bin-path)/${APP}_${APP}.bundle"
+if [[ -d "$RES_BUNDLE" ]]; then
+    cp -R "$RES_BUNDLE" "$BUNDLE/Contents/Resources/"
+fi
 
 # Ad-hoc codesign so the app launches without Gatekeeper friction.
 codesign --force --sign - "$BUNDLE" >/dev/null 2>&1 || true
@@ -31,12 +35,12 @@ echo "==> Built $BUNDLE"
 
 if [[ "${1:-}" == "--install" ]]; then
     mkdir -p "$INSTALL_DIR"
-    echo "==> Installing to $INSTALL_DIR/$BUNDLE…"
+    echo "==> Installing to $INSTALL_DIR/${BUNDLE}…"
     pkill -x "$APP" 2>/dev/null || true
     sleep 0.3
     rm -rf "$INSTALL_DIR/$BUNDLE"
     cp -R "$BUNDLE" "$INSTALL_DIR/$BUNDLE"
-    echo "==> Launching from $INSTALL_DIR…"
+    echo "==> Launching from ${INSTALL_DIR}…"
     open "$INSTALL_DIR/$BUNDLE"
     echo ""
     echo "    Installed at: $INSTALL_DIR/$BUNDLE"

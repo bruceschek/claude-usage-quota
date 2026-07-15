@@ -59,7 +59,7 @@ final class UsageStore: ObservableObject {
 
     private let defaultsKey = "lastSnapshot"
     private var timer: Timer?
-    private var reloadCounter = 0
+    private let log = UsageLog()
 
     init() {
         loadFromDefaults()
@@ -87,10 +87,12 @@ final class UsageStore: ObservableObject {
 
     private func tick() {
         now = .now
-        // The file only changes while Claude Code renders, so polling it once a
-        // second is cheap; reload every 5s to pick up new readings.
-        reloadCounter += 1
-        if reloadCounter % 5 == 0 { reload() }
+        // Reload every tick (1s): reading the small JSON is cheap, and keeping
+        // within ~1s of the bridge makes the peak % we log at window-close as
+        // accurate as the data allows.
+        reload()
+        // Sample the live windows so the log can finalize a row when one closes.
+        log.ingest(snapshot: snapshot, now: now)
     }
 
     func freshness() -> Freshness {

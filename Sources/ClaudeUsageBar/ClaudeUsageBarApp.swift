@@ -56,57 +56,100 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let button = statusItem.button else { return }
         let snap = store.snapshot
         let now = store.now
+        let five = snap?.fiveHour
 
-        let image = NSImage(systemSymbolName: hourglassSymbol(snap?.fiveHour, now: now),
-                            accessibilityDescription: "Claude usage quota")
-        if let remaining = mostConstrainedRemaining(snap, now: now) {
-            let cfg = NSImage.SymbolConfiguration(paletteColors: [Self.iconColor(remaining: remaining)])
-            button.image = image?.withSymbolConfiguration(cfg)
-            button.image?.isTemplate = false
-        } else {
-            button.image = image
-            button.image?.isTemplate = true
+        let usedPct = five?.usedPercentage ?? 0
+        var elapsedPct: Double? = nil
+        if UserDefaults.standard.bool(forKey: "showElapsedInBar"),
+           let five, !five.hasResetSince(now: now) {
+            let elapsedFraction = (Self.fiveHourWindow - five.timeRemaining(now: now)) / Self.fiveHourWindow
+            elapsedPct = max(0, min(100, elapsedFraction * 100))
         }
 
-        // Optionally show the 5h % remaining as an integer next to the icon.
-        // Reads the same UserDefaults key the ContentView checkbox writes to.
-        if UserDefaults.standard.bool(forKey: "showPercentInBar"),
-           let five = snap?.fiveHour {
-            let pct = Int(five.remainingPercentage(now: now).rounded())
-            button.title = " \(pct)%"
-            button.imagePosition = .imageLeading
+        let mode = UserDefaults.standard.string(forKey: "menuBarDisplayMode") ?? "bars"
+        if mode == "text" {
+            button.image = nil
+            let pctText = Int(usedPct.rounded())
+            if let elapsedPct {
+                button.title = "\(pctText)%/\(Int(elapsedPct.rounded()))%"
+            } else {
+                button.title = "\(pctText)%"
+            }
+            button.imagePosition = .noImage
         } else {
+            button.image = Self.barsIcon(usedPct: usedPct, elapsedPct: elapsedPct, usedColor: Self.barColor(usedPct: usedPct))
             button.title = ""
             button.imagePosition = .imageOnly
         }
     }
 
-    /// Sand falls as the 5-hour window counts down.
-    private func hourglassSymbol(_ five: WindowUsage?, now: Date) -> String {
-        guard let five, !five.hasResetSince(now: now) else { return "hourglass.tophalf.filled" }
-        let fraction = five.timeRemaining(now: now) / Self.fiveHourWindow
-        switch fraction {
-        case 0.66...: return "hourglass.tophalf.filled"
-        case 0.33..<0.66: return "hourglass"
-        default: return "hourglass.bottomhalf.filled"
-        }
-    }
-
-    /// The lower of the two windows' remaining %, so the color warns about
-    /// whichever quota is closest to exhaustion. `nil` when there's no data.
-    private func mostConstrainedRemaining(_ snap: UsageSnapshot?, now: Date) -> Double? {
-        guard let snap else { return nil }
-        return [snap.fiveHour, snap.sevenDay]
-            .compactMap { $0?.remainingPercentage(now: now) }
-            .min()
-    }
-
-    private static func iconColor(remaining: Double) -> NSColor {
-        switch remaining {
-        case 50...: return .systemGreen
-        case 20..<50: return .systemOrange
+    private static func barColor(usedPct: Double) -> NSColor {
+        switch usedPct {
+        case ..<50: return .systemGreen
+        case 50..<80: return .systemOrange
         default: return .systemRed
         }
+    }
+
+    // The real Claude sunburst mark, kept for a possible future variant that
+    // draws it behind/over the bars. Currently unused — the icon is bars only.
+    // The `claude-logo.png` resource and its Package.swift entry are retained.
+    // private static let claudeLogo: NSImage? = {
+    //     guard let url = Bundle.module.url(forResource: "claude-logo", withExtension: "png") else { return nil }
+    //     return NSImage(contentsOf: url)
+    // }()
+
+    /// Draws one or two solid usage bars. Each bar always renders at full width
+    /// as a faint track, with a solid overlay spanning only the current
+    /// percentage — so the bar's total length never changes, only how much of it
+    /// reads as "filled". Bar 1 is the 5-hour window's tokens-used %, always
+    /// shown. Bar 2 (when present) is the % of the 5-hour window's time elapsed.
+    private static func barsIcon(usedPct: Double, elapsedPct: Double?, usedColor: NSColor) -> NSImage {
+        // `baseSize` sets the icon height and the bar-width basis; the bars
+        // extend 2.5x wider than that. (It also defined the old logo's square.)
+        let baseSize: CGFloat = 20
+        let barWidth = baseSize * 2.5
+        let width = barWidth
+        let height = baseSize
+        let barHeight: CGFloat = elapsedPct == nil ? 7.2 : 4.8
+        let barGap: CGFloat = 2
+        // How opaque the (currently disabled) foreground logo would be.
+        // let logoAlpha: CGFloat = 0.55
+
+        let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { rect in
+            func drawBar(fractionPct: Double, y: CGFloat, color: NSColor) {
+                let track = NSBezierPath(roundedRect: NSRect(x: 0, y: y, width: barWidth, height: barHeight),
+                                          xRadius: barHeight / 2, yRadius: barHeight / 2)
+                NSColor.white.withAlphaComponent(0.45).setFill()
+                track.fill()
+
+                let fillWidth = barWidth * CGFloat(max(0, min(1, fractionPct / 100)))
+                guard fillWidth > 0.5 else { return }
+                let fill = NSBezierPath(roundedRect: NSRect(x: 0, y: y, width: fillWidth, height: barHeight),
+                                         xRadius: barHeight / 2, yRadius: barHeight / 2)
+                color.setFill()
+                fill.fill()
+            }
+
+            if let elapsedPct {
+                let totalBarsHeight = barHeight * 2 + barGap
+                let bottomY = (rect.height - totalBarsHeight) / 2
+                drawBar(fractionPct: elapsedPct, y: bottomY, color: .white)
+                drawBar(fractionPct: usedPct, y: bottomY + barHeight + barGap, color: usedColor)
+            } else {
+                drawBar(fractionPct: usedPct, y: (rect.height - barHeight) / 2, color: usedColor)
+            }
+
+            // Logo overlay disabled — retained for reference in case it returns:
+            // if let logo = claudeLogo {
+            //     let logoRect = NSRect(x: (rect.width - baseSize) / 2, y: (rect.height - baseSize) / 2,
+            //                            width: baseSize, height: baseSize)
+            //     logo.draw(in: logoRect, from: .zero, operation: .sourceOver, fraction: logoAlpha)
+            // }
+            return true
+        }
+        image.isTemplate = false
+        return image
     }
 
     // MARK: - Popover
