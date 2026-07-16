@@ -113,7 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let barWidth = baseSize * 2.5
         let width = barWidth
         let height = baseSize
-        let barHeight: CGFloat = elapsedPct == nil ? 7.2 : 4.8
+        let barHeight: CGFloat = elapsedPct == nil ? 9.5 : 6.5
         let barGap: CGFloat = 2
         // How opaque the (currently disabled) foreground logo would be.
         // let logoAlpha: CGFloat = 0.55
