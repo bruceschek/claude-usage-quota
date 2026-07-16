@@ -119,18 +119,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // let logoAlpha: CGFloat = 0.55
 
         let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { rect in
+            // Dark grey outline so the bars stay legible against light,
+            // coloured, or translucent menu bar backgrounds.
+            let borderWidth: CGFloat = 1
+            let inset = borderWidth / 2
+
             func drawBar(fractionPct: Double, y: CGFloat, color: NSColor) {
-                let track = NSBezierPath(roundedRect: NSRect(x: 0, y: y, width: barWidth, height: barHeight),
-                                          xRadius: barHeight / 2, yRadius: barHeight / 2)
+                // Inset by half the stroke width so the outline sits inside the
+                // bar's footprint rather than being clipped at the icon edge.
+                let barRect = NSRect(x: 0, y: y, width: barWidth, height: barHeight).insetBy(dx: inset, dy: inset)
+                let radius = barRect.height / 2
+                let track = NSBezierPath(roundedRect: barRect, xRadius: radius, yRadius: radius)
                 NSColor.white.withAlphaComponent(0.45).setFill()
                 track.fill()
 
-                let fillWidth = barWidth * CGFloat(max(0, min(1, fractionPct / 100)))
-                guard fillWidth > 0.5 else { return }
-                let fill = NSBezierPath(roundedRect: NSRect(x: 0, y: y, width: fillWidth, height: barHeight),
-                                         xRadius: barHeight / 2, yRadius: barHeight / 2)
-                color.setFill()
-                fill.fill()
+                let fillWidth = barRect.width * CGFloat(max(0, min(1, fractionPct / 100)))
+                if fillWidth > 0.5 {
+                    let fillRect = NSRect(x: barRect.minX, y: barRect.minY, width: fillWidth, height: barRect.height)
+                    let fill = NSBezierPath(roundedRect: fillRect, xRadius: radius, yRadius: radius)
+                    color.setFill()
+                    fill.fill()
+                }
+
+                NSColor.darkGray.setStroke()
+                track.lineWidth = borderWidth
+                track.stroke()
             }
 
             if let elapsedPct {
