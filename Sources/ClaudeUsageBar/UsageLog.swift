@@ -40,7 +40,7 @@ final class UsageLog {
 
     /// Project folder — the user asked for the log to live alongside the source.
     private static let projectDir = URL(fileURLWithPath:
-        "/Users/bruceschechter/dev/claude/c013-claude usage quota, menu bar widget")
+        "/Users/bruceschechter/dev/projects/0082-claude usage quota, menu bar widget [c013]")
     static let xlsxURL = projectDir.appendingPathComponent("claude-usage-log.xlsx")
     private static let jsonURL = projectDir.appendingPathComponent("claude-usage-log.json")
 
