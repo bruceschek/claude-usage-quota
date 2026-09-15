@@ -68,19 +68,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let mode = UserDefaults.standard.string(forKey: "menuBarDisplayMode") ?? "bars"
         if mode == "text" {
-            button.image = nil
             let pctText = Int(usedPct.rounded())
+            let text: String
             if let elapsedPct {
-                button.title = "\(pctText)%/\(Int(elapsedPct.rounded()))%"
+                text = "\(pctText)%/\(Int(elapsedPct.rounded()))%"
             } else {
-                button.title = "\(pctText)%"
+                text = "\(pctText)%"
             }
-            button.imagePosition = .noImage
+            // The button's `title` (plain or attributed) measures out to the
+            // right width but never draws — the item reserves its slot in the
+            // menu bar and shows nothing. Images do draw, so the text goes
+            // through the same path the bars use, as a template image that
+            // macOS tints for the current menu bar appearance.
+            button.image = Self.textIcon(text)
+            button.title = ""
+            button.imagePosition = .imageOnly
         } else {
             button.image = Self.barsIcon(usedPct: usedPct, elapsedPct: elapsedPct, usedColor: Self.barColor(usedPct: usedPct))
             button.title = ""
             button.imagePosition = .imageOnly
         }
+    }
+
+    /// Renders the percentage readout as a template image. Monospaced digits keep
+    /// the item's width steady as the numbers tick.
+    private static func textIcon(_ text: String) -> NSImage {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.black,
+        ]
+        let textSize = (text as NSString).size(withAttributes: attributes)
+        let size = NSSize(width: ceil(textSize.width), height: 16)
+
+        let image = NSImage(size: size, flipped: false) { rect in
+            let y = (rect.height - textSize.height) / 2
+            (text as NSString).draw(at: NSPoint(x: 0, y: y), withAttributes: attributes)
+            return true
+        }
+        image.isTemplate = true
+        return image
     }
 
     private static func barColor(usedPct: Double) -> NSColor {
